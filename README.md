@@ -10,6 +10,12 @@ Prove that independently instantiated Lit Web Components can discover or create 
 
 See [docs/LAB-01.md](docs/LAB-01.md).
 
+## LAB-01.1
+
+Corrective consolidation of the LAB-01 mechanism (protocol validation, registration ownership, lifecycle cleanup, ambient integrity, portable identity).
+
+See [docs/LAB-01.1.md](docs/LAB-01.1.md).
+
 ## Requirements
 
 - Node `26.14.0` (see `.nvmrc`)
@@ -26,4 +32,11 @@ pnpm test
 pnpm build
 pnpm test:e2e
 pnpm check
+```
+
+Optional insecure-context verification (LAB011-AT-19):
+
+```bash
+# Serve the built app on a non-loopback HTTP origin, then:
+PLAYWRIGHT_INSECURE_BASE_URL=http://<non-loopback-host>:4173 pnpm test:e2e
 ```

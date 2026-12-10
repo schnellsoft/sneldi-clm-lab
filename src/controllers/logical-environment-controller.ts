@@ -1,6 +1,14 @@
 import type { ReactiveController, ReactiveControllerHost } from 'lit';
-import { resolveEnvironment } from '../core/environment-resolver.ts';
-import type { LogicalRoot, RegistrationStatus } from '../core/types.ts';
+import {
+  EnvironmentResolutionError,
+  resolveEnvironment,
+} from '../core/environment-resolver.ts';
+import { createLabIdentity } from '../core/identity.ts';
+import type {
+  LogicalRoot,
+  RegistrationHandle,
+  RegistrationStatus,
+} from '../core/types.ts';
 
 export interface LogicalEnvironmentControllerOptions {
   environment?: LogicalRoot;
@@ -10,6 +18,15 @@ export interface LogicalEnvironmentControllerOptions {
 type Host = ReactiveControllerHost & HTMLElement;
 
 const INSTANCE_ID_KEY = Symbol.for('sneldi-clm-lab.v1.instanceId');
+
+export class ConnectedInjectionError extends Error {
+  constructor(
+    message = 'Cannot change environment injection while connected',
+  ) {
+    super(message);
+    this.name = 'ConnectedInjectionError';
+  }
+}
 
 function readStoredInstanceId(host: HTMLElement): string | undefined {
   const value = Reflect.get(host, INSTANCE_ID_KEY);
@@ -28,12 +45,10 @@ function storeInstanceId(host: HTMLElement, instanceId: string): void {
 function resolveInstanceId(host: HTMLElement, explicit?: string): string {
   if (explicit) {
     const stored = readStoredInstanceId(host);
-    if (stored && stored !== explicit) {
+    if (stored) {
       return stored;
     }
-    if (!stored) {
-      storeInstanceId(host, explicit);
-    }
+    storeInstanceId(host, explicit);
     return explicit;
   }
 
@@ -48,7 +63,7 @@ function resolveInstanceId(host: HTMLElement, explicit?: string): string {
     return fromAttribute;
   }
 
-  const generated = crypto.randomUUID();
+  const generated = createLabIdentity().id;
   storeInstanceId(host, generated);
   return generated;
 }
@@ -56,14 +71,18 @@ function resolveInstanceId(host: HTMLElement, explicit?: string): string {
 export class LogicalEnvironmentController implements ReactiveController {
   #host: Host;
   #explicitInstanceId?: string;
-  #injectedEnvironment?: LogicalRoot;
-  #environment?: LogicalRoot;
+  /** Configured injection — preserved across disconnect. */
+  #configuredEnvironment?: LogicalRoot;
+  /** Currently connected environment — cleared on disconnect. */
+  #connectedEnvironment?: LogicalRoot;
   #instanceId?: string;
+  #activeHandle?: RegistrationHandle;
   #registrationStatus: RegistrationStatus = 'unregistered';
+  #connected = false;
 
   constructor(host: Host, options: LogicalEnvironmentControllerOptions = {}) {
     this.#host = host;
-    this.#injectedEnvironment = options.environment;
+    this.#configuredEnvironment = options.environment;
     this.#explicitInstanceId = options.instanceId;
     host.addController(this);
   }
@@ -75,46 +94,92 @@ export class LogicalEnvironmentController implements ReactiveController {
     return this.#instanceId;
   }
 
+  /** Active connected environment, if any. */
   get environment(): LogicalRoot | undefined {
-    return this.#environment;
+    return this.#connectedEnvironment;
+  }
+
+  get configuredEnvironment(): LogicalRoot | undefined {
+    return this.#configuredEnvironment;
   }
 
   get registrationStatus(): RegistrationStatus {
     return this.#registrationStatus;
   }
 
-  /** Allow demo/tests to inject an environment before connect. */
+  get hasActiveRegistration(): boolean {
+    return this.#activeHandle !== undefined;
+  }
+
+  /**
+   * Configure injection before connect.
+   * Rejects changes while connected to avoid silent membership corruption.
+   */
   setEnvironment(environment: LogicalRoot | undefined): void {
-    this.#injectedEnvironment = environment;
+    if (this.#connected) {
+      throw new ConnectedInjectionError();
+    }
+    this.#configuredEnvironment = environment;
   }
 
   hostConnected(): void {
+    this.#connected = true;
     this.#instanceId = resolveInstanceId(this.#host, this.#explicitInstanceId);
 
-    const environment = resolveEnvironment({
-      environment: this.#injectedEnvironment,
-      document: this.#host.ownerDocument,
-    });
-    this.#environment = environment;
+    // Idempotent guard: already registered for this connection cycle.
+    if (this.#activeHandle) {
+      return;
+    }
+
+    let environment: LogicalRoot;
+    try {
+      environment = resolveEnvironment({
+        environment: this.#configuredEnvironment,
+        document: this.#host.ownerDocument,
+      });
+    } catch (error) {
+      if (error instanceof EnvironmentResolutionError) {
+        this.#connectedEnvironment = undefined;
+        this.#activeHandle = undefined;
+        this.#registrationStatus = 'environment-rejected';
+        this.#host.requestUpdate();
+        return;
+      }
+      throw error;
+    }
+
+    this.#connectedEnvironment = environment;
 
     const result = environment.register({
       instanceId: this.#instanceId,
       tagName: this.#host.tagName.toLowerCase(),
     });
 
-    this.#registrationStatus = result.ok ? 'registered' : 'duplicate-rejected';
+    if (result.ok) {
+      this.#activeHandle = result.handle;
+      this.#registrationStatus = 'registered';
+    } else {
+      this.#activeHandle = undefined;
+      this.#registrationStatus = 'duplicate-rejected';
+    }
+
     this.#host.requestUpdate();
   }
 
   hostDisconnected(): void {
-    if (
-      this.#environment &&
-      this.#instanceId &&
-      this.#registrationStatus === 'registered'
-    ) {
-      this.#environment.unregister(this.#instanceId);
-    }
+    this.#releaseActiveRegistration();
+    this.#connectedEnvironment = undefined;
     this.#registrationStatus = 'unregistered';
+    this.#connected = false;
+    // Preserve #configuredEnvironment and stable instance identity.
     this.#host.requestUpdate();
+  }
+
+  #releaseActiveRegistration(): void {
+    if (!this.#activeHandle) {
+      return;
+    }
+    this.#activeHandle.release();
+    this.#activeHandle = undefined;
   }
 }

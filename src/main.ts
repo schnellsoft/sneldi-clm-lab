@@ -1,7 +1,11 @@
 import './components/lab-component-a.ts';
 import './components/lab-component-b.ts';
 import './components/lab-diagnostics.ts';
-import { peekEnvironment } from './core/environment-resolver.ts';
+import {
+  inspectAmbientEnvironment,
+  peekEnvironment,
+} from './core/environment-resolver.ts';
+import { createLabIdentity } from './core/identity.ts';
 import { createLogicalRoot } from './core/logical-root.ts';
 import type { LabComponentA } from './components/lab-component-a.ts';
 import type { LabComponentB } from './components/lab-component-b.ts';
@@ -17,6 +21,8 @@ if (!headerSlotEl || !footerSlotEl || !stagingSlotEl) {
 const headerSlot: Element = headerSlotEl;
 const footerSlot: Element = footerSlotEl;
 const stagingSlot: Element = stagingSlotEl;
+
+const bareMode = new URLSearchParams(location.search).has('bare');
 
 function createA(instanceId?: string): LabComponentA {
   const el = document.createElement('lab-component-a');
@@ -43,7 +49,9 @@ function ensureDefaults(): void {
   }
 }
 
-ensureDefaults();
+if (!bareMode) {
+  ensureDefaults();
+}
 
 document.querySelector('#add-a')?.addEventListener('click', () => {
   headerSlot.append(createA());
@@ -62,7 +70,9 @@ document.querySelector('#remove-b')?.addEventListener('click', () => {
 });
 
 document.querySelector('#reconnect-a')?.addEventListener('click', () => {
-  const el = headerSlot.querySelector('lab-component-a') ?? stagingSlot.querySelector('lab-component-a');
+  const el =
+    headerSlot.querySelector('lab-component-a') ??
+    stagingSlot.querySelector('lab-component-a');
   if (!el) {
     return;
   }
@@ -95,11 +105,12 @@ document.querySelector('#reset-defaults')?.addEventListener('click', () => {
   ensureDefaults();
 });
 
-// Expose helpers for Playwright assertions without making diagnostics authoritative.
 Object.defineProperty(window, '__clmLab', {
   value: {
     peekEnvironment: () => peekEnvironment(document),
+    inspectAmbient: () => inspectAmbientEnvironment(document),
     createLogicalRoot,
+    createLabIdentity,
   },
   configurable: true,
 });

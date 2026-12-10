@@ -1,10 +1,13 @@
 import { LitElement, css, html } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
-import { peekEnvironment } from '../core/environment-resolver.ts';
-import type { LogicalEnvironmentSnapshot } from '../core/types.ts';
+import { inspectAmbientEnvironment } from '../core/environment-resolver.ts';
+import type {
+  AmbientDiscoveryState,
+  LogicalEnvironmentSnapshot,
+} from '../core/types.ts';
 
 /**
- * Display-only panel. Uses peekEnvironment so it never creates a logical root.
+ * Display-only panel. Uses inspectAmbientEnvironment so it never creates or mutates a root.
  */
 @customElement('lab-diagnostics')
 export class LabDiagnostics extends LitElement {
@@ -26,6 +29,9 @@ export class LabDiagnostics extends LitElement {
   `;
 
   @state()
+  private ambient: AmbientDiscoveryState = { state: 'absent' };
+
+  @state()
   private snapshot: LogicalEnvironmentSnapshot | null = null;
 
   #timer = 0;
@@ -42,24 +48,38 @@ export class LabDiagnostics extends LitElement {
   }
 
   refresh(): void {
-    const env = peekEnvironment(this.ownerDocument);
-    this.snapshot = env ? env.snapshot() : null;
+    const ambient = inspectAmbientEnvironment(this.ownerDocument);
+    this.ambient = ambient;
+    this.snapshot =
+      ambient.state === 'compatible' ? ambient.environment.snapshot() : null;
   }
 
   override render() {
-    if (!this.snapshot) {
-      return html`<pre data-testid="diagnostics">No ambient logical environment yet.</pre>`;
+    if (this.ambient.state === 'absent') {
+      return html`<pre data-testid="diagnostics" data-ambient-state="absent">No ambient logical environment yet.</pre>`;
     }
 
+    if (this.ambient.state === 'incompatible') {
+      return html`<pre
+        data-testid="diagnostics"
+        data-ambient-state="incompatible"
+      >Incompatible ambient environment present (unchanged).
+reason: ${this.ambient.reason}</pre>`;
+    }
+
+    const snap = this.snapshot!;
     const lines = [
-      `environmentId: ${this.snapshot.environmentId}`,
-      `members (${this.snapshot.members.length}):`,
-      ...this.snapshot.members.map(
+      `ambientState: compatible`,
+      `environmentId: ${snap.environmentId}`,
+      `protocolId: ${snap.protocolId}`,
+      `protocolVersion: ${snap.protocolVersion}`,
+      `members (${snap.members.length}):`,
+      ...snap.members.map(
         (member) => `  - ${member.tagName} :: ${member.instanceId}`,
       ),
     ];
 
-    return html`<pre data-testid="diagnostics">${lines.join('\n')}</pre>`;
+    return html`<pre data-testid="diagnostics" data-ambient-state="compatible">${lines.join('\n')}</pre>`;
   }
 }
 

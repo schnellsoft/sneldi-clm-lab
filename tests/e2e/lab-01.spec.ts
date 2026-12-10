@@ -7,27 +7,40 @@ interface SnapshotMember {
 
 interface Snapshot {
   environmentId: string;
+  protocolId: string;
+  protocolVersion: number;
   members: SnapshotMember[];
 }
 
-async function waitForAmbient(page: Page): Promise<Snapshot> {
-  await page.waitForFunction(() => {
-    const api = (
-      window as unknown as {
-        __clmLab?: { peekEnvironment: () => { snapshot: () => Snapshot } | undefined };
-      }
-    ).__clmLab;
-    return Boolean(api?.peekEnvironment());
-  });
+type AmbientState =
+  | { state: 'absent' }
+  | { state: 'compatible'; environment: { id: string; snapshot: () => Snapshot } }
+  | { state: 'incompatible'; reason: string; present: true };
 
-  return page.evaluate(() => {
-    const env = (
+async function waitForAmbient(page: Page): Promise<Snapshot> {
+  await expect
+    .poll(async () => {
+      return page.evaluate(() => {
+        const api = (
+          window as unknown as {
+            __clmLab?: { peekEnvironment: () => { snapshot: () => Snapshot } | undefined };
+          }
+        ).__clmLab;
+        return api?.peekEnvironment()?.snapshot() ?? null;
+      });
+    })
+    .not.toBeNull();
+
+  const snap = await page.evaluate(() => {
+    return (
       window as unknown as {
         __clmLab: { peekEnvironment: () => { snapshot: () => Snapshot } };
       }
-    ).__clmLab.peekEnvironment();
-    return env.snapshot();
+    ).__clmLab
+      .peekEnvironment()
+      .snapshot();
   });
+  return snap;
 }
 
 async function readSnapshot(page: Page): Promise<Snapshot | null> {
@@ -40,6 +53,16 @@ async function readSnapshot(page: Page): Promise<Snapshot | null> {
       }
     ).__clmLab.peekEnvironment();
     return env ? env.snapshot() : null;
+  });
+}
+
+async function readAmbient(page: Page): Promise<AmbientState> {
+  return page.evaluate(() => {
+    return (
+      window as unknown as {
+        __clmLab: { inspectAmbient: () => AmbientState };
+      }
+    ).__clmLab.inspectAmbient();
   });
 }
 
@@ -89,82 +112,17 @@ test.describe('LAB-01 browser acceptance', () => {
     expect(inBranches).toEqual({ aInHeader: true, bInFooter: true });
   });
 
-  test('LAB01-AT-03: reversed initialization order yields equivalent shared membership', async ({
-    page,
-  }) => {
-    await page.evaluate(() => {
-      document.querySelector('#header-slot')?.replaceChildren();
-      document.querySelector('#footer-slot')?.replaceChildren();
-    });
-
-    await page.waitForFunction(() => {
-      const env = (
-        window as unknown as {
-          __clmLab: { peekEnvironment: () => { snapshot: () => Snapshot } | undefined };
-        }
-      ).__clmLab.peekEnvironment();
-      return !env || env.snapshot().members.length === 0;
-    });
-
-    await page.evaluate(() => {
-      const footer = document.querySelector('#footer-slot')!;
-      const b = document.createElement('lab-component-b');
-      b.setAttribute('instance-id', 'order-b');
-      footer.append(b);
-    });
-
-    await page.waitForFunction(() => {
-      const env = (
-        window as unknown as {
-          __clmLab: { peekEnvironment: () => { snapshot: () => Snapshot } | undefined };
-        }
-      ).__clmLab.peekEnvironment();
-      return env?.snapshot().members.some((m) => m.instanceId === 'order-b');
-    });
-
-    const afterB = await readSnapshot(page);
-
-    await page.evaluate(() => {
-      const header = document.querySelector('#header-slot')!;
-      const a = document.createElement('lab-component-a');
-      a.setAttribute('instance-id', 'order-a');
-      header.append(a);
-    });
-
-    await page.waitForFunction(() => {
-      const env = (
-        window as unknown as {
-          __clmLab: { peekEnvironment: () => { snapshot: () => Snapshot } | undefined };
-        }
-      ).__clmLab.peekEnvironment();
-      return env?.snapshot().members.length === 2;
-    });
-
-    const afterBoth = await readSnapshot(page);
-    expect(afterBoth?.environmentId).toBe(afterB?.environmentId);
-    expect(afterBoth?.members.map((m) => m.instanceId).sort()).toEqual([
-      'order-a',
-      'order-b',
-    ]);
-  });
-
   test('LAB01-AT-07/08: remove unregisters; reconnect restores without duplication', async ({
     page,
   }) => {
     await waitForAmbient(page);
 
     await page.click('#remove-a');
-    await page.waitForFunction(() => {
-      const env = (
-        window as unknown as {
-          __clmLab: { peekEnvironment: () => { snapshot: () => Snapshot } | undefined };
-        }
-      ).__clmLab.peekEnvironment();
-      return env?.snapshot().members.length === 1;
-    });
+    await expect
+      .poll(async () => (await readSnapshot(page))?.members.length ?? -1)
+      .toBe(1);
 
     let snap = await readSnapshot(page);
-    expect(snap?.members).toHaveLength(1);
     expect(snap?.members[0]?.tagName).toBe('lab-component-b');
 
     await page.evaluate(() => {
@@ -174,24 +132,24 @@ test.describe('LAB-01 browser acceptance', () => {
       header.append(a);
     });
 
-    await page.waitForFunction(() => {
-      const env = (
-        window as unknown as {
-          __clmLab: { peekEnvironment: () => { snapshot: () => Snapshot } | undefined };
-        }
-      ).__clmLab.peekEnvironment();
-      return env?.snapshot().members.length === 2;
-    });
+    await expect
+      .poll(async () => (await readSnapshot(page))?.members.length ?? -1)
+      .toBe(2);
 
     snap = await readSnapshot(page);
-    expect(snap?.members).toHaveLength(2);
     expect(snap?.members.filter((m) => m.instanceId === 'demo-a')).toHaveLength(1);
 
     await page.click('#reconnect-a');
-    await page.waitForTimeout(100);
-    snap = await readSnapshot(page);
-    expect(snap?.members.filter((m) => m.instanceId === 'demo-a')).toHaveLength(1);
-    expect(snap?.members).toHaveLength(2);
+    await expect
+      .poll(async () => {
+        const current = await readSnapshot(page);
+        return {
+          total: current?.members.length ?? -1,
+          demoA:
+            current?.members.filter((m) => m.instanceId === 'demo-a').length ?? -1,
+        };
+      })
+      .toEqual({ total: 2, demoA: 1 });
   });
 
   test('LAB01-AT-09: moving between DOM branches preserves membership', async ({ page }) => {
@@ -199,10 +157,17 @@ test.describe('LAB-01 browser acceptance', () => {
     const envId = before.environmentId;
 
     await page.click('#move-a-to-footer');
-    await page.waitForFunction(() => {
-      const footer = document.querySelector('[data-testid="footer-branch"]');
-      return Boolean(footer?.querySelector('lab-component-a'));
-    });
+    await expect
+      .poll(async () =>
+        page.evaluate(() =>
+          Boolean(
+            document
+              .querySelector('[data-testid="footer-branch"]')
+              ?.querySelector('lab-component-a'),
+          ),
+        ),
+      )
+      .toBe(true);
 
     const afterMove = await readSnapshot(page);
     expect(afterMove?.environmentId).toBe(envId);
@@ -259,14 +224,9 @@ test.describe('LAB-01 browser acceptance', () => {
     const before = await waitForAmbient(page);
 
     await page.click('#remove-a');
-    await page.waitForFunction(() => {
-      const env = (
-        window as unknown as {
-          __clmLab: { peekEnvironment: () => { snapshot: () => Snapshot } | undefined };
-        }
-      ).__clmLab.peekEnvironment();
-      return env?.snapshot().members.length === 1;
-    });
+    await expect
+      .poll(async () => (await readSnapshot(page))?.members.length ?? -1)
+      .toBe(1);
 
     const after = await readSnapshot(page);
     expect(after?.environmentId).toBe(before.environmentId);
@@ -318,5 +278,200 @@ test.describe('LAB-01 browser acceptance', () => {
     expect(status.first).toBe('registered');
     expect(status.dup).toBe('duplicate-rejected');
     expect(status.members).toHaveLength(1);
+  });
+});
+
+test.describe('LAB-01.1 corrective browser acceptance', () => {
+  test('LAB01-AT-03 / LAB011-AT-16: A-then-B in a fresh bare document', async ({
+    page,
+  }) => {
+    await page.goto('/?bare=1');
+    await expect.poll(async () => (await readAmbient(page)).state).toBe('absent');
+
+    await page.evaluate(() => {
+      const a = document.createElement('lab-component-a');
+      a.setAttribute('instance-id', 'order-a');
+      document.querySelector('#header-slot')!.append(a);
+    });
+
+    await expect
+      .poll(async () => (await readSnapshot(page))?.members.map((m) => m.instanceId) ?? [])
+      .toEqual(['order-a']);
+
+    await page.evaluate(() => {
+      const b = document.createElement('lab-component-b');
+      b.setAttribute('instance-id', 'order-b');
+      document.querySelector('#footer-slot')!.append(b);
+    });
+
+    await expect
+      .poll(async () => {
+        const members = (await readSnapshot(page))?.members ?? [];
+        return members.map((m) => m.instanceId).sort();
+      })
+      .toEqual(['order-a', 'order-b']);
+
+    const snap = await readSnapshot(page);
+    expect(snap?.members).toHaveLength(2);
+  });
+
+  test('LAB01-AT-03 / LAB011-AT-16: B-then-A in a separate fresh bare document', async ({
+    page,
+  }) => {
+    await page.goto('/?bare=1');
+    await expect.poll(async () => (await readAmbient(page)).state).toBe('absent');
+
+    await page.evaluate(() => {
+      const b = document.createElement('lab-component-b');
+      b.setAttribute('instance-id', 'order-b');
+      document.querySelector('#footer-slot')!.append(b);
+    });
+
+    await expect
+      .poll(async () => (await readSnapshot(page))?.members.map((m) => m.instanceId) ?? [])
+      .toEqual(['order-b']);
+
+    await page.evaluate(() => {
+      const a = document.createElement('lab-component-a');
+      a.setAttribute('instance-id', 'order-a');
+      document.querySelector('#header-slot')!.append(a);
+    });
+
+    await expect
+      .poll(async () => {
+        const members = (await readSnapshot(page))?.members ?? [];
+        return members.map((m) => m.instanceId).sort();
+      })
+      .toEqual(['order-a', 'order-b']);
+
+    const snap = await readSnapshot(page);
+    expect(snap?.members).toHaveLength(2);
+  });
+
+  test('LAB011-AT-12: cold-start injection creates no ambient root', async ({ page }) => {
+    await page.goto('/?bare=1');
+    await expect.poll(async () => (await readAmbient(page)).state).toBe('absent');
+
+    const result = await page.evaluate(async () => {
+      const api = (
+        window as unknown as {
+          __clmLab: {
+            createLogicalRoot: (id?: string) => unknown;
+            inspectAmbient: () => AmbientState;
+          };
+        }
+      ).__clmLab;
+      const injected = api.createLogicalRoot('cold-inject');
+      const host = document.createElement('lab-component-a') as HTMLElement & {
+        injectEnvironment: (env: unknown) => void;
+        logicalEnvironment?: { id: string };
+        registrationStatus: string;
+        updateComplete: Promise<boolean>;
+      };
+      host.setAttribute('instance-id', 'cold-a');
+      host.injectEnvironment(injected);
+      document.querySelector('#staging-slot')!.append(host);
+      await host.updateComplete;
+      return {
+        status: host.registrationStatus,
+        envId: host.logicalEnvironment?.id,
+        ambient: api.inspectAmbient(),
+      };
+    });
+
+    expect(result.status).toBe('registered');
+    expect(result.envId).toBe('cold-inject');
+    expect(result.ambient.state).toBe('absent');
+  });
+
+  test('LAB011-AT-13: diagnostics create no ambient root', async ({ page }) => {
+    await page.goto('/?bare=1');
+    await page.waitForSelector('lab-diagnostics');
+    await expect
+      .poll(async () =>
+        page.locator('[data-testid="diagnostics"]').getAttribute('data-ambient-state'),
+      )
+      .toBe('absent');
+    expect((await readAmbient(page)).state).toBe('absent');
+  });
+
+  test('LAB011-AT-10/11: disconnect clears connected refs; reconnect preserves injection', async ({
+    page,
+  }) => {
+    await page.goto('/?bare=1');
+
+    const cycle = await page.evaluate(async () => {
+      const api = (
+        window as unknown as {
+          __clmLab: { createLogicalRoot: (id?: string) => unknown };
+        }
+      ).__clmLab;
+      const injected = api.createLogicalRoot('reconnect-inject');
+      const host = document.createElement('lab-component-a') as HTMLElement & {
+        injectEnvironment: (env: unknown) => void;
+        logicalEnvironment?: { id: string };
+        logicalInstanceId: string;
+        registrationStatus: string;
+        hasActiveRegistration: boolean;
+        updateComplete: Promise<boolean>;
+      };
+      host.setAttribute('instance-id', 're-a');
+      host.injectEnvironment(injected);
+      const slot = document.querySelector('#staging-slot')!;
+      slot.append(host);
+      await host.updateComplete;
+
+      const connected = {
+        env: host.logicalEnvironment?.id,
+        status: host.registrationStatus,
+        active: host.hasActiveRegistration,
+        id: host.logicalInstanceId,
+      };
+
+      host.remove();
+      await host.updateComplete;
+
+      const afterDisconnect = {
+        env: host.logicalEnvironment?.id,
+        status: host.registrationStatus,
+        active: host.hasActiveRegistration,
+        id: host.logicalInstanceId,
+      };
+
+      slot.append(host);
+      await host.updateComplete;
+
+      const afterReconnect = {
+        env: host.logicalEnvironment?.id,
+        status: host.registrationStatus,
+        active: host.hasActiveRegistration,
+        id: host.logicalInstanceId,
+        ambientMembers: (
+          injected as { snapshot: () => { members: Array<{ instanceId: string }> } }
+        ).snapshot().members.length,
+      };
+
+      return { connected, afterDisconnect, afterReconnect };
+    });
+
+    expect(cycle.connected).toEqual({
+      env: 'reconnect-inject',
+      status: 'registered',
+      active: true,
+      id: 're-a',
+    });
+    expect(cycle.afterDisconnect).toEqual({
+      env: undefined,
+      status: 'unregistered',
+      active: false,
+      id: 're-a',
+    });
+    expect(cycle.afterReconnect).toEqual({
+      env: 'reconnect-inject',
+      status: 'registered',
+      active: true,
+      id: 're-a',
+      ambientMembers: 1,
+    });
   });
 });

@@ -1,40 +1,66 @@
-import type { ComponentRegistration, RegisterResult } from './types.ts';
+import type {
+  ComponentRegistration,
+  RegisterResult,
+  RegistrationHandle,
+} from './types.ts';
+
+interface RegistryEntry {
+  registration: ComponentRegistration;
+  generation: number;
+}
 
 /**
  * Internal mutable membership store for a LogicalRoot.
- * Not part of the LAB-01 public API.
+ * Not part of the LAB-01.1 public API.
  */
 export class ComponentRegistry {
-  #members = new Map<string, ComponentRegistration>();
+  #members = new Map<string, RegistryEntry>();
+  #nextGeneration = 1;
 
   register(member: ComponentRegistration): RegisterResult {
-    const existing = this.#members.get(member.instanceId);
-    if (existing !== undefined) {
+    if (this.#members.has(member.instanceId)) {
       return { ok: false, reason: 'duplicate-instance-id' };
     }
-    this.#members.set(member.instanceId, {
+
+    const generation = this.#nextGeneration++;
+    const registration: ComponentRegistration = {
       instanceId: member.instanceId,
       tagName: member.tagName,
-    });
-    return { ok: true };
+    };
+    this.#members.set(member.instanceId, { registration, generation });
+
+    const handle: RegistrationHandle = {
+      instanceId: member.instanceId,
+      release: () => this.#release(member.instanceId, generation),
+    };
+
+    return { ok: true, handle };
   }
 
-  unregister(instanceId: string): boolean {
-    return this.#members.delete(instanceId);
+  #release(instanceId: string, generation: number): boolean {
+    const entry = this.#members.get(instanceId);
+    if (!entry || entry.generation !== generation) {
+      return false;
+    }
+    this.#members.delete(instanceId);
+    return true;
   }
 
   resolve(instanceId: string): ComponentRegistration | undefined {
-    const member = this.#members.get(instanceId);
-    if (member === undefined) {
+    const entry = this.#members.get(instanceId);
+    if (!entry) {
       return undefined;
     }
-    return { instanceId: member.instanceId, tagName: member.tagName };
+    return {
+      instanceId: entry.registration.instanceId,
+      tagName: entry.registration.tagName,
+    };
   }
 
   list(): ComponentRegistration[] {
-    return [...this.#members.values()].map((member) => ({
-      instanceId: member.instanceId,
-      tagName: member.tagName,
+    return [...this.#members.values()].map((entry) => ({
+      instanceId: entry.registration.instanceId,
+      tagName: entry.registration.tagName,
     }));
   }
 

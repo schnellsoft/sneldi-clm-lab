@@ -1,6 +1,9 @@
 import { LitElement, css, html } from 'lit';
 import { customElement } from 'lit/decorators.js';
-import { LogicalEnvironmentController } from '../controllers/logical-environment-controller.ts';
+import {
+  ConnectedInjectionError,
+  LogicalEnvironmentController,
+} from '../controllers/logical-environment-controller.ts';
 import type { LogicalRoot } from '../core/types.ts';
 
 @customElement('lab-component-a')
@@ -41,8 +44,15 @@ export class LabComponentA extends LitElement {
     return this.#logic.registrationStatus;
   }
 
-  /** Explicit injection API for tests/demo. Must be set before connect when used. */
-  injectEnvironment(environment: LogicalRoot): void {
+  get hasActiveRegistration(): boolean {
+    return this.#logic.hasActiveRegistration;
+  }
+
+  /**
+   * Explicit injection API for tests/demo.
+   * Must be set while disconnected; connected-state changes are rejected.
+   */
+  injectEnvironment(environment: LogicalRoot | undefined): void {
     this.#logic.setEnvironment(environment);
   }
 
@@ -55,6 +65,8 @@ export class LabComponentA extends LitElement {
     `;
   }
 }
+
+export { ConnectedInjectionError };
 
 declare global {
   interface HTMLElementTagNameMap {

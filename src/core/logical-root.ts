@@ -1,4 +1,9 @@
 import { ComponentRegistry } from './component-registry.ts';
+import { createLabIdentity } from './identity.ts';
+import {
+  CLM_PROTOCOL_ID,
+  CLM_PROTOCOL_VERSION,
+} from './protocol.ts';
 import type {
   ComponentRegistration,
   LogicalEnvironmentSnapshot,
@@ -6,29 +11,33 @@ import type {
   RegisterResult,
 } from './types.ts';
 
-function createEnvironmentId(): string {
-  return crypto.randomUUID();
-}
-
-export function createLogicalRoot(id: string = createEnvironmentId()): LogicalRoot {
+export function createLogicalRoot(
+  id: string = createLabIdentity().id,
+): LogicalRoot {
   const registry = new ComponentRegistry();
+  const environmentId = id;
 
   return {
+    get protocolId() {
+      return CLM_PROTOCOL_ID;
+    },
+    get protocolVersion() {
+      return CLM_PROTOCOL_VERSION;
+    },
     get id() {
-      return id;
+      return environmentId;
     },
     register(member: ComponentRegistration): RegisterResult {
       return registry.register(member);
-    },
-    unregister(instanceId: string): boolean {
-      return registry.unregister(instanceId);
     },
     resolveInstance(instanceId: string): ComponentRegistration | undefined {
       return registry.resolve(instanceId);
     },
     snapshot(): LogicalEnvironmentSnapshot {
       return {
-        environmentId: id,
+        environmentId,
+        protocolId: CLM_PROTOCOL_ID,
+        protocolVersion: CLM_PROTOCOL_VERSION,
         members: Object.freeze(registry.list()),
       };
     },
