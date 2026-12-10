@@ -1,0 +1,35 @@
+
+{
+    "name": "sneldi-clm-lab",
+    "version": "0.1.0",
+    "private": true,
+    "description": "SNELDI Component Logical Model experimental laboratory",
+    "type": "module",
+    "packageManager": "pnpm@12.6.0",
+    "engines": {
+      "node": "26.14.0",
+      "pnpm": "12.6.0"
+    },
+    "scripts": {
+      "dev": "vite",
+      "build": "tsc --noEmit && vite build",
+      "preview": "vite preview",
+      "typecheck": "tsc --noEmit",
+      "test": "vitest run",
+      "test:watch": "vitest",
+      "test:e2e": "playwright test",
+      "test:e2e:ui": "playwright test --ui",
+      "check": "pnpm typecheck && pnpm test && pnpm build && pnpm test:e2e"
+    },
+    "dependencies": {
+      "lit": "^3.3.0"
+    },
+    "devDependencies": {
+      "@playwright/test": "latest",
+      "@types/node": "^26.0.0",
+      "typescript": "^6.0.0",
+      "vite": "latest",
+      "vitest": "^5.0.5"
+    }
+  }
+  
