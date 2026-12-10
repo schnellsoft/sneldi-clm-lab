@@ -1,12 +1,124 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Document</title>
-</head>
-<body>
-    
-    
-</body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SNELDI CLM Laboratory — LAB-01</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --ink: #1b1b1b;
+        --muted: #555;
+        --line: #ccc;
+        --bg: #fafafa;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font: 1rem/1.5 system-ui, sans-serif;
+        color: var(--ink);
+        background: var(--bg);
+      }
+
+      main {
+        max-width: 56rem;
+        margin: 0 auto;
+        padding: 1.5rem 1rem 3rem;
+        display: grid;
+        gap: 1.25rem;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 1.5rem;
+      }
+
+      p.lead {
+        margin: 0;
+        color: var(--muted);
+      }
+
+      header.demo-header,
+      footer.demo-footer,
+      section.panel {
+        border: 1px solid var(--line);
+        padding: 1rem;
+        background: #fff;
+      }
+
+      .slot {
+        min-height: 3rem;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        align-items: flex-start;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+
+      button {
+        font: inherit;
+        padding: 0.4rem 0.75rem;
+        cursor: pointer;
+      }
+
+      h2 {
+        margin: 0 0 0.5rem;
+        font-size: 1rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div>
+        <h1>SNELDI CLM Laboratory — LAB-01</h1>
+        <p class="lead">
+          Logical environment discovery without a physical root Web Component.
+        </p>
+      </div>
+
+      <header class="demo-header" data-testid="header-branch">
+        <h2>Header branch</h2>
+        <div id="header-slot" class="slot"></div>
+      </header>
+
+      <section class="panel" aria-label="Laboratory controls">
+        <h2>Controls</h2>
+        <div class="controls">
+          <button type="button" id="add-a">Add A</button>
+          <button type="button" id="add-b">Add B</button>
+          <button type="button" id="remove-a">Remove A</button>
+          <button type="button" id="remove-b">Remove B</button>
+          <button type="button" id="reconnect-a">Reconnect A</button>
+          <button type="button" id="move-a-to-footer">Move A → footer</button>
+          <button type="button" id="move-a-to-header">Move A → header</button>
+          <button type="button" id="reset-defaults">Reset defaults</button>
+        </div>
+      </section>
+
+      <section class="panel" aria-label="Diagnostics">
+        <h2>Diagnostics (read-only)</h2>
+        <lab-diagnostics></lab-diagnostics>
+      </section>
+
+      <footer class="demo-footer" data-testid="footer-branch">
+        <h2>Footer branch</h2>
+        <div id="footer-slot" class="slot"></div>
+      </footer>
+
+      <section class="panel" hidden>
+        <div id="staging-slot" class="slot"></div>
+      </section>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
 </html>

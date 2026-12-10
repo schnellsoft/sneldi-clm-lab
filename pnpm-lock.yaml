@@ -171,7 +171,7 @@ importers:
         version: 3.3.3
     devDependencies:
       '@playwright/test':
-        specifier: latest
+        specifier: 1.65.2
         version: 1.65.2
       '@types/node':
         specifier: ^26.0.0
@@ -180,7 +180,7 @@ importers:
         specifier: ^6.0.0
         version: 6.0.3
       vite:
-        specifier: latest
+        specifier: 8.4.2
         version: 8.4.2(@types/node@26.6.11)
       vitest:
         specifier: ^5.0.5
